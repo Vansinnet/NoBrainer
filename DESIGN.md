@@ -1,18 +1,31 @@
 # NoBrainer design notes
 
-## Structure (2026-11-08)
+Status: 4.3.0 is released (tag `v4.3.0`, 2026-11-09, GitHub only), together with BetterBrainer 1.2.0 with the same shared code.
+No shipped file has changed since the tag. ModID `NoBrainer`.
+Verified static and offline (Tests). Seen in game as a client of a mission server (Runtime status): Symbols reroll, Search transition skip, the Drill opening, the Balance centre hold, the servo skull command and the 2026-11-08 input fixes.
+Not confirmed in game: the Frequency pipeline and the other lines of In-game tests still open.
+Never enable NoBrainer and BetterBrainer together: both automate the same input.
 
-NoBrainer is BetterBrainer plus the Skitarius servo-skull command, Symbols reroll (with exact lookahead from the terminal's seed) and Search transition skip (user decision, 2026-10-25). Everything else, the Drill seed-predicted opening and the Balance centre hold included, is shared with BetterBrainer; the shared solver design is in `mods/active/BetterBrainer/DESIGN.md`. This file covers what differs: the reopen controller, the two features that use it, and the servo skull.
+## Structure
+- NoBrainer is BetterBrainer plus the Skitarius servo-skull command, Symbols reroll (with exact lookahead from the terminal's seed) and Search transition skip (user decision, 2026-10-25).
+- Everything else, the Drill seed-predicted opening and the Balance centre hold included, is shared with BetterBrainer. The rest of the shared solver design is in `mods/active/BetterBrainer/DESIGN.md`.
+- This file covers what differs (the reopen controller, the two features that use it, the servo skull) and the two shared parts that were built here first: the Drill opening and the Balance centre hold.
 
-Shared code stays the same through the workspace sync tool (`tools/mod-sync.json`, `docs/validation.md`, Sync groups): a change to a shared solver or highlight goes into both mods (`python -I tools\sync-mods.py propagate --mod <Mod>`), and a release fails while the shared code differs (user requirement 2026-11-08: the two mods never ship different solver code). A change made here first goes to BetterBrainer the same way: `propagate --mod NoBrainer` copies the identical files at once; a change in `symbols.lua`, `search.lua`, `NoBrainer.lua` or the data files is shared only when named (`--files <path>`), because it may be NoBrainer-only (reroll, transition skip, servo skull), and then `record --accept` keeps it here alone. Until one of the two is done, validation warns and a release fails.
+## Shared code and the sync tool
+- Shared code stays the same through the workspace sync tool (`tools/mod-sync.json`; `docs/validation.md`, Sync groups).
+- A change to a shared solver or highlight goes into both mods: `python -I tools\sync-mods.py propagate --mod <Mod>`.
+- A release fails while the shared code differs (user requirement 2026-11-08: the two mods never ship different solver code).
+- A change made here first goes to BetterBrainer the same way: `propagate --mod NoBrainer` copies the identical files at once.
+- A change in `symbols.lua`, `search.lua`, `NoBrainer.lua` or the data files is shared only when named (`--files <path>`), because it may be NoBrainer-only (reroll, transition skip, servo skull).
+  - `record --accept` then keeps it here alone. Until one of the two is done, validation warns and a release fails.
 
+## Files
 - `NoBrainer.lua`: BetterBrainer's core (`BetterBrainer.lua`) plus the reopen controller, the client seed counter (`ctx.initial_seed`, used by Symbols and Drill) and the entry-frame lookup of the minigame being entered. It also has the ModID, path and data-file names changed, a one-time migration of 3.1-era speed settings (`_speed_schema_v2`), and the servo skull module, which `mod.update` calls every frame while the mod is enabled.
 - `frequency.lua`, `scan.lua`, `balance.lua`, `drill.lua` and `NoBrainer.mod`: identical to BetterBrainer's (the sync tool's `identical` class). The Balance centre hold and the Drill opening were built here first and copied to BetterBrainer after their in-game checks (2026-10-28).
 - `symbols.lua`, `search.lua`, `NoBrainer.lua`, the data and localization files: BetterBrainer's plus NoBrainer's additions (the `delta` class); `propagate` merges a BetterBrainer change into them.
 - `servo_skull.lua`: NoBrainer's servo-skull command as a core module (`return function(ctx) ... end` with `update(dt, t)`, `reset`, `settings_changed`). It reads `ctx.settings`; its logic is unchanged from 3.2.0, except that it skips the scan of tagged units while the player has no companion, since the native companion hack tag needs one (`cryptic_double_tag_settings.lua:5-10`; 2026-11-08).
 - `NoBrainer_data.lua`, `NoBrainer_localization.lua`: BetterBrainer's options and strings plus `decode_reroll_limit`, `enable_expedition_reopen` and the servo skull group, with NoBrainer's name and description.
-
-Never enable NoBrainer and BetterBrainer together: both automate the same input.
+- `tests/`: offline LuaJIT harnesses (Tests). `DESIGN-HISTORY.md`: older statuses, test rounds and replaced decisions moved out of this file; not kept current.
 
 ## Decisions
 
@@ -23,9 +36,14 @@ Never enable NoBrainer and BetterBrainer together: both automate the same input.
 - 2026-10-25 (user: "jag vill återgå i betterbrainer till 1.0.4 ... de är för starka"): Symbols reroll and Search transition skip are NoBrainer-only. BetterBrainer is back to 1.0.4 plus the Frequency pipeline.
 - 2026-10-25 (user): both on by default in NoBrainer: `decode_reroll_limit` 8 (range 0-8) and `enable_expedition_reopen` on (it acts at expedition speed 5 only).
 - Every reopen feature has a kill switch for the rest of the mission after any failure, like the Search pre-send and Drill holding. Failures cost time, never a wrong press.
-- 2026-10-28 (user: "Ja, bygg det", after a read-only analysis of the Drill speed floor the same day): build the Drill seed-predicted opening in NoBrainer only. BetterBrainer had rejected it on 2026-10-14 because a client could not yet reproduce a minigame's seed; the Symbols seed counter has done that in game since 2026-10-25. The analysis found the rest of Drill at speed 5 within a few frames of the server's timers (0.5 s search, 0.6 s transition), and network forging impossible: the server registers only `rpc_minigame_sync_frequency_test_frequency` from clients (`minigame_system.lua:8-43`).
+- 2026-10-28 (user: "Ja, bygg det", after a read-only analysis of the Drill speed floor the same day): build the Drill seed-predicted opening. Built in NoBrainer first; BetterBrainer got it unchanged the same day (user: "ja").
+  - BetterBrainer had rejected it on 2026-10-14 because a client could not yet reproduce a minigame's seed; the Symbols seed counter has done that in game since 2026-10-25.
+  - The analysis found the rest of Drill at speed 5 within a few frames of the server's timers (0.5 s search, 0.6 s transition).
+  - Network forging is impossible: the server registers only `rpc_minigame_sync_frequency_test_frequency` from clients (`minigame_system.lua:8-43`).
 - 2026-10-28: the Drill fast exit waits for this session's receipts (`drill.completed`). Found while building the opening: on a re-hack of the same terminal (a decoder needs one after every interrupt) the client still shows the solved stage until the new setup's receipt, so the fast exit cancelled the new session as soon as the scanner view was open (offline harness; not seen in game). BetterBrainer got the same fix the same day (user: "Ja, rätta den").
-- 2026-10-28 (user: "bygg den i nobrainer först, och fungerar den bra lägger vi in den i betterbrainer också"): Balance holds the point as close to the centre as the server allows. Built in NoBrainer first; BetterBrainer gets the same `balance.lua` after an in-game pass.
+- 2026-10-28 (user: "bygg den i nobrainer först, och fungerar den bra lägger vi in den i betterbrainer också"): Balance holds the point as close to the centre as the server allows.
+  - Built in NoBrainer first; after the in-game passes the same day BetterBrainer got the same `balance.lua` (user: "Ja, BetterBrainer").
+- 2026-10-25: NoBrainer keeps no debug-only APIs. `NoBrainerDebug` (it read the 3.2 solvers through `mod._frame_snapshot()`) is retired to `mods/archived/`; runtime diagnosis follows `darktide-nobrainer-runtime-diagnostics`.
 
 ## Balance centre hold (`balance.lua`)
 - Exactly centred is impossible. The server owns the position. Every 2.5 s while progressing it adds a 0.6 velocity kick in one of eight integer-radian directions, from its own `math.random(0, math.pi * 2)` (LuaJIT floors the bounds), and input can only accelerate it at 4.2 per axis (`minigame_balance.lua:89-187`, `minigame_settings.lua:8-13`). Online the solver sees a kick half a round trip late, and its reply runs half a round trip plus a tick later. The outward push (1.08 at the centre) points along the position, so the centre is a discontinuity a lagged hold wobbles around.
@@ -46,8 +64,24 @@ Never enable NoBrainer and BetterBrainer together: both automate the same input.
   While the reopen is in flight every routed action is neutral, so a held fire or jump key cannot act in the walking state.
 - Precondition at request: the terminal is a `decoding` interactee with a decoder device, and the interactor already finds it as chosen or focus target. During the minigame it is only a focus target, because `interaction_allowed` is false while the minigame is active. A focus target the player cannot interact with also passes when nothing is chosen: an expedition terminal sits on a locked chest, which takes the focus but whose block text fails `can_interact` (`chest_extension.lua:21-33`, `interactee_extension.lua:137-177`). Seen in game 2026-10-25 with dt-cli: inside the terminal focus = the chest, so no stage was skipped; after a cancel, without moving, the interactor chose the terminal and could interact. Re-entry still waits until the terminal itself is chosen.
 - Timing: the client's interactor runs before the character state machine in a fixed frame (`extension_system_configuration.lua:361,397`), and the interaction completes in the frame it starts (`interactor_extension.lua:325-397`). The sequence is: cancel frame, interact frame (the CSM enters minigame in the same frame), setup frame (that frame's input already counts). The server runs the same frames in order, so the client does not wait for any receipt.
-- Failure: no new session within 1 s of the request, or a session lost within 1 s of a resume that does not come back within 1 s (rollback after a server rejection), switches reopening off until the next mission. A lost session usually comes back: seen in game 2026-10-25 (expedition Search), a correction 0.1 s after the resume took the state away, the server had taken the entry a frame later, and the resimulated state entered the same minigame again. The controller keeps the solver while the session is lost and attaches it again unchanged when the same minigame returns (same server session, so no `resume`); before this, reopening switched off and Search resynchronized for 1.6 s. "Lost" means without on_exit: a server correction swaps the state machine's state directly (`character_state_machine.lua:68-81`), while the player's own cancel, dodge or look-away exits through on_exit (`:133-148`) and keeps reopening on (2026-10-25: a manual cancel 0.69 s after a resume had switched it off in game, so later manual entries got no rerolls). A solver still in its old session gets `reopen_failed()`; a suspended one is reset.
-- Side effects: the owner also receives the server's `rpc_minigame_sync_stop` for the old session after the new local start (`minigame_base.lua:172-181`). Client stop clears `_player_session_id` and `_action_held` only. The missing-owner path of `ctx.session_valid` already covers that, and every solver releases before pressing again. Teammates see the auspex close and reopen.
+- Failure: reopening switches off until the next mission when no new session starts within 1 s of the request, or when a session lost within 1 s of a resume does not come back within 1 s (rollback after a server rejection).
+  - A lost session usually comes back. Seen in game 2026-10-25 (expedition Search): a correction 0.1 s after the resume took the state away, the server had taken the entry a frame later, and the resimulated state entered the same minigame again.
+  - The controller keeps the solver while the session is lost and attaches it again unchanged when the same minigame returns (same server session, so no `resume`). Before this, reopening switched off and Search resynchronized for 1.6 s.
+  - "Lost" means without on_exit: a server correction swaps the state machine's state directly (`character_state_machine.lua:68-81`).
+  - The player's own cancel, dodge or look-away exits through on_exit (`character_state_machine.lua:133-148`) and keeps reopening on.
+  - Reason for that split, 2026-10-25: a manual cancel 0.69 s after a resume had switched reopening off in game, so later manual entries got no rerolls.
+  - A solver still in its old session gets `reopen_failed()`; a suspended one is reset.
+- Session ownership (`ctx.session_valid`, `NoBrainer.lua:362-380`): while the client's minigame names the local player as its owner, the session counts as the player's own without a look at the state machine.
+  - The owner is `_player_session_id`, set by the local `start` (`minigame_base.lua:56-57`) and cleared only by a `stop` (`minigame_base.lua:184`).
+  - A corrected state swap runs no `on_exit`, so nothing stops the client's minigame and the owner stays set.
+  - Client ownership falls back to the state machine (is `csm:current_state()` still the mod's minigame state?) only once the old session's stop receipt has cleared `_player_session_id`.
+  - So that receipt is when a lost session is noticed: `ctx.session_valid` fails and the session ends as `ownership_changed`.
+- The owner gets the server's stop receipt too: `rpc_minigame_sync_stop` for the old session goes to every client, the owner included, and can arrive after the new local start.
+  - `MinigameBase.stop(self, is_automatic)` leaves the owner's channel out only when `is_automatic` is falsy (`minigame_base.lua:145,172-181`).
+  - The character state always passes the player as that argument: `minigame:stop(self._player)` (`player_character_state_minigame.lua:408`, in `_deinitialize_minigame`). A state exit therefore never takes the branch that excludes the owner.
+  - On the client the receipt runs `minigame:stop()` (`minigame_system.lua:92-98`): it clears `_player_session_id` and `_action_held` and sets the extension inactive (`minigame_base.lua:172-185`).
+  - The missing-owner path of `ctx.session_valid` covers the cleared owner, and every solver releases before pressing again.
+- Other side effect: teammates see the auspex close and reopen.
 
 ## Search transition skip (`search.lua`)
 - At speed 5, with `enable_expedition_reopen`, a stage-advancing press below the last stage requests a reopen. Its cursor was confirmed as usual.
@@ -94,36 +128,35 @@ Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2
 | Minigame seeds | `scripts/extension_systems/minigame/minigame_system.lua:30-71`; `scripts/foundation/managers/extension/extension_system_base.lua:94-114`; `gameplay_init_step_extensions.lua:133-136`; `scripts/game_states/game/state_gameplay.lua:29`; `minigame_base.lua:7-32` |
 
 ## Tests
-- 2026-11-08, Search and Drill input fixes, both-enabled warning, servo skull gate, shared core helpers: speed 85/85 (12 new lifecycle cases), search 25/25 (4 new held-key and click cases, which fail without the fix), drill 36/36, reopen 32/32 (a new Drill W-held first-hack and re-hack case, fails without the fix), balance 7/7, scan markers 4/4, servo skull 5/5 (a new no-companion case, fails without the gate). The core-helper cuts gave byte-identical output in every suite.
-- 2026-10-28, with the Drill opening: `tests/reopen_spec.lua` 31/31 (the 24 cases below plus seven Drill opening cases, see that section); speed 73/73, search 21/21, drill 36/36, balance 7/7, scan markers 4/4, servo skull 4/4.
-- `tests/reopen_spec.lua` 24/24 (2026-10-25): a corrected session that comes back (Search and Symbols, fail without the fix), an expedition terminal on a locked chest (fails without the fix; an openable chest in focus still blocks the reopen), Search transition skip, Symbols reroll (average board and exact boards from the server or a rebuilt client seed), a replayed old session before the re-entry, the player's own cancel right after a re-entry, a session lost without on_exit, and the Frequency pipeline. Other suites: speed 73/73, search 21/21, drill 36/36, scan markers 4/4, servo skull 4/4. Results and cases are in `mods/active/BetterBrainer/tests/README.md` history (before b67e52a) and in this repository's `tests/`.
+Offline evidence, not in-game results; `tests/harness.json` says how they run.
+- Counts at 4.3.0 (2026-11-08): speed 85/85, search 25/25, drill 36/36, reopen 32/32, balance 7/7, scan markers 4/4, servo skull 5/5.
+- `speed_spec.lua`, `search_spec.lua`, `drill_spec.lua`, `balance_spec.lua`, `scan_marker_spec.lua`: the same files as BetterBrainer's (its `DESIGN.md`, Tests).
+  - They include the 12 lifecycle cases and the 4 held-key and click Search cases of 2026-11-08; the Search cases fail without the fix.
+- `reopen_spec.lua`, 32 cases in three groups:
+  - 24 reopen and pipeline cases (2026-10-25), listed in the next two lines.
+  - A corrected session that comes back (Search and Symbols, fail without the fix); an expedition terminal on a locked chest (fails without the fix; an openable chest in focus still blocks the reopen); Search transition skip.
+  - Symbols reroll (average board and exact boards from the server or a rebuilt client seed); a replayed old session before the re-entry; the player's own cancel right after a re-entry; a session lost without on_exit; the Frequency pipeline.
+  - Seven Drill opening cases (Drill seed-predicted opening, Offline).
+  - One Drill case with W held into a first hack and a re-hack; it fails without the 2026-11-08 input fix.
+- `servo_skull_spec.lua`, 5 cases: one is the no-companion case (no scan, no order), which fails without the companion gate.
+- Results and cases of the BetterBrainer builds that had the reopen features are in `mods/active/BetterBrainer/tests/README.md` history (before b67e52a).
 
 ## Runtime status
-- 2026-11-09, the 2026-11-08 build (Auspex 0.13.2, `fm_cargo`, client of a mission server, only NoBrainer enabled, Search speed 5; report `tools/auspex/captures/report-20261109-215445`): three Search hacks entered with W held and left-clicked throughout (the player confirmed). Each started from the centre with planned moves, both transitions held as usual (`hold result: seen press+0.35-0.46`), and each completed with exactly three presses: no mistake, no stage loss, about 1.0-1.3 s per hack. No reopen ran (these terminals are not decoder devices), so the transitions were the window the fix covers. `auspex hooks --mod NoBrainer`: 44 targets hooked once a terminal had opened (the five view targets are lazy), plus the two `start` targets from `ctx.openings` and the two scan setters that only a runtime check resolves; no NoBrainer error. With both mods enabled at game start, each logged the both-enabled warning once with the other's name (on this PC DMF sends warnings to the log only: logging mode Custom, warning output Log only). Not yet seen: a Drill re-hack after a decoder interrupt in this build.
-- 2026-11-09, Drill re-entries in the 2026-11-08 build (`cm_habs`, client, NoBrainer only): the player cancelled and re-entered the same decoder several times, entering with W held. At speed 1 (no opening) and at speed 5 (openings from the `kept board`, each registered on its entry frame, re-entries about 1 s apart), every move and both holds selected the predicted node; no `unexplained`, `differs` or `switched off` line, no session closed by itself, no NoBrainer error. A re-hack after a decoder interrupt (the client still showing the solved board) did not occur and is covered offline only (`reopen_spec.lua`).
-- 2026-11-09, Symbols reroll in the 2026-11-08 build (`km_station`, client, NoBrainer only, limit 8): `Symbols reroll 1 of 8 (seed): board 6.94s, reroll 4.20s (delay 0.24s)`, the reopen interacted and resumed 0.174 s after the request, then `Symbols board kept (seed): 3.88s`. No switch-off, no NoBrainer error. Earlier the same session, toggling NoBrainer on while BetterBrainer was still on logged the both-enabled warning from `on_enabled`.
-- 2026-11-09, servo skull with the companion gate (`op_train`, client, Skitarius with two companions, auto-hack on, range 100 m, NoBrainer only; streamed trace `tools/auspex/captures/servo-skull-1109` of `SmartTagSystem.set_contextual_unit_tag`): the module sent two orders (14 s apart) and the player saw the skull fly to the terminal and hack it. No NoBrainer error. The no-companion branch (no scan at all) is covered offline only (`servo_skull_spec.lua`).
-- 2026-10-14 (user, BetterBrainer build): Symbols reroll and Search transition skip reported working in game.
-- 2026-10-25, BetterBrainer builds with these features (dt-cli logs, client of a mission server, limit 8): the client rebuilt the seed (`(seed)` on every decision). Three 60 s checks found two reopen bugs, both fixed (918e161, d1883d0). The last check: 15 rerolls and 6 kept boards, every resume after its own interact, no switch-off, rerolls again after manual cancels and re-entries.
-- 2026-10-25, c16af1e, expedition Search terminal on a locked chest (dt-cli log, client of a mission server, speed 5): both transitions skipped; each reopen was followed by a correction (session lost 0.058-0.065 s after the resume) and the same session came back within 0.021 s; no resync, no switch-off, zero mistakes; the hack took about 0.8 s from the session start to the last press (1.1 s without skips, 3 s with the earlier switch-off).
-- 2026-10-27, NoBrainer 4.1.1 (3a8d14b, deployed copy matched by Auspex; Auspex debug log, client of a mission server, limit 8, expedition speed 5); the user saw every hack solve:
-  - Symbols, km_station: 5 hack starts, 21 rerolls and 5 kept boards, all `(seed)`; every resume after its own interact (0.075-0.178 s after the request); no session lost, no switch-off, no Lua errors; a manual cancel and re-entry worked.
-  - Search, exp_wastes (Skitarius): 2 terminals, both transitions skipped on each (4 reopens, resumed 0.050-0.058 s after the request); every reopen was followed by a correction (session lost 0.050-0.067 s after the resume, back within 0.025 s); no resync, no switch-off.
-  - `auspex hooks --mod NoBrainer`: 39 targets hooked; the 5 view targets are lazy (hooked when the first terminal opened); the 4 `method_missing` scan targets are Auspex attributing `action_scan_confirm` and `mission_objective_zone_scannable_extension` hooks to `auspex_scanning_effects`.
-- 2026-10-28, Balance centre hold (deployed copy matched by Auspex, after a mod reload; client of a mission server; Auspex trace `balance-centre-hold` of `set_position` and `on_axis_set`); the user saw it hold the centre:
-  - One 10 s solve, 519 position receipts at 52 Hz, four kicks. Between kicks the point stayed within 0.01-0.02 radii of the centre; kick peaks were 0.11-0.14 and settled within about 1 s. RMS 0.047 after the first second, close to the offline 30-80 ms rows. 41 of 518 steering inputs were saturated.
-  - The real link: positions arrive in steps of 0.00293 (3/1023), the vertical input in steps of 1/128. Both are finer than the offline harness's 0.004 step.
-  - `auspex hooks --mod NoBrainer`: the three Balance targets (`start`, `stop`, `set_position`) hooked by NoBrainer alone.
-  - Same day at 311 ms ping (`Network.ping`, client of a 52 Hz mission server; trace `balance-centre-hold-300ms`), one 10 s solve, four kicks. Between kicks the point stayed within 0.03-0.04 radii of the centre; kick peaks were 0.28-0.41 and never reached the edge. RMS 0.142 after the first second (offline at 300 ms: 0.157 for this solver, 0.252 for 1.0.4). 91 of 518 inputs were saturated. The user saw it hold.
-- 2026-10-28, Drill seed-predicted opening and fast-exit receipt check (runtime f2a125b, deployed copy matched by Auspex, after a mod reload; Hab Dreyko `cm_habs`, client of a mission server, Drill speed 5, DMF debug log through Auspex Link). Three hacks of one decoder, five entries:
-  - Hack 1: `(first seed board)`, so the client seed counter rebuilt the terminal's first board in a real level. The opening registered on the entry frame (`registered -0.000`, predicted node). Stage 2 hold at press + 0.635 s; stage 3 used two predicted moves without a hold, as designed.
-  - Hacks 2 and 3, each after a decoder interrupt: `(seed board)`, and hack 2's opening registered `+0.000`. Each first entry ended early because the player slid off roots at the decoder (falling; user report), not by itself. Each re-entry used the `(kept board)`, matching the seed prediction's node and goal, registered on its entry frame, held at press + 0.635 s and solved.
-  - No `differs`, `unexplained`, `retrying`, `switched off`, `no result` or `again` line, and no Lua error from NoBrainer. Neither re-hack closed by itself; whether 1.0.5's fast exit would have closed them in game was not measured (no A/B).
-  - `auspex hooks --mod NoBrainer`: 48 targets, all hooked through DMF, no origin conflicts; `MinigameSystem.init` and `on_add_extension` hooked by NoBrainer alone.
-- Not yet tested in game: the Drill quick re-entry (cancel and re-enter within 0.3 s: no opening line), a hot join into a mission with Drill decoders, the servo skull module in its new form (skipped by the user on 2026-10-27) and the Frequency pipeline.
-- Smallest remaining test, as a client in a regular mission: as Skitarius with the hacking servo skull and auto-hack on, walk within 25 m of a hackable terminal: the skull should be ordered to it; solve a Frequency terminal at speed 5.
-- Smallest remaining Drill test, in `cm_habs` at Drill speed 5 with the DMF debug log on: right-click the moment a Drill opens and press E again at once. The re-entry should log no `Drill opening` line and still solve.
-
+Every row is a client of a mission server with only NoBrainer enabled. The 2026-11-09 rows ran the 2026-11-08 build, which shipped as 4.3.0. Full records: `DESIGN-HISTORY.md`.
+- Search input fix, `fm_cargo`, speed 5, 2026-11-09: three hacks with W held and left-clicks throughout, three presses each, no mistake, about 1.0-1.3 s per hack (report `tools/auspex/captures/report-20261109-215445`).
+- Drill re-entries, `cm_habs`, speed 1 and 5, 2026-11-09: repeated cancel and re-entry with W held; every move and hold selected the predicted node, openings from the `kept board` on their entry frame, no session closed by itself.
+- Drill seed-predicted opening and fast-exit receipt check, `cm_habs`, speed 5, f2a125b, 2026-10-28: openings from the `(first seed board)`, the `(seed board)` after decoder interrupts and the `(kept board)`, each registered on its entry frame; holds at press + 0.635 s; no `differs` or `unexplained`.
+  - Neither re-hack closed by itself; no A/B against 1.0.5's fast exit. A re-hack after an interrupt with the solved board still shown is offline only.
+- Symbols reroll with exact lookahead, `km_station`, limit 8: 2026-10-27 (4.1.1) 21 rerolls and 5 kept boards, all `(seed)`, resumes 0.075-0.178 s after the request; 2026-11-09 one reroll and a kept board, `(seed)`, resume after 0.174 s. No switch-off.
+- Search transition skip, expedition speed 5: 2026-10-25 (c16af1e, terminal on a locked chest) and 2026-10-27 (4.1.1, `exp_wastes`): every transition skipped; each reopen followed by a correction (session lost 0.050-0.067 s after the resume, back within 0.025 s); no resync, no switch-off.
+  - About 0.8 s from the session start to the last press, against 1.1 s without skips.
+- Servo skull with the companion gate, `op_train`, Skitarius with two companions, 2026-11-09: two orders 14 s apart, the skull flew to the terminal and hacked it (trace `tools/auspex/captures/servo-skull-1109`). The no-companion branch is offline only.
+- Balance centre hold, 2026-10-28 (traces `balance-centre-hold`, `balance-centre-hold-300ms`), 10 s solves, four kicks each, 52 Hz server:
+  - Normal ping: within 0.01-0.02 radii between kicks, kick peaks 0.11-0.14, RMS 0.047 after the first second; 41 of 518 inputs saturated.
+  - 311 ms ping: within 0.03-0.04 radii, peaks 0.28-0.41, never at the edge, RMS 0.142 (offline at 300 ms: 0.157, 1.0.4: 0.252); 91 of 518 saturated.
+  - The real link quantizes positions to 0.00293 (3/1023) and the vertical input to 1/128, both finer than the harness's 0.004 step.
+- Hooks (`auspex hooks --mod NoBrainer`): 48 targets, all hooked through DMF, no origin conflicts (2026-10-28); the five view targets hook lazily once a terminal opens (2026-11-09).
+- Both-enabled warning, 2026-11-09: each mod logged it once with the other's name at game start, and from `on_enabled` when NoBrainer was toggled on later.
 - On this PC DMF sends mod warnings to the log only, so the both-enabled warning never shows in chat here.
 
 ## In-game tests still open
@@ -142,6 +175,5 @@ What has been built and not yet seen in the game, one line per test (format in `
 - [special] At about 300 ms ping in cm_habs, solve Drill decoders at speed 5 with the DMF debug log on -> count the `Drill press: waited` lines after confirmed holds (wanted before a decision). (released; open since 2026-11-08)
 
 ## Open items
-- 2026-10-25: resolved. `NoBrainerDebug` (it read the 3.2 solvers through `mod._frame_snapshot()`) is retired to `mods/archived/`; diagnose with the DMF debug log, dt-cli probes and Census (`darktide-nobrainer-runtime-diagnostics`). NoBrainer keeps no debug-only APIs.
-- 2026-10-25: exact Symbols lookahead seen as a client in one session; a hot join and more missions are unobserved.
-- 2026-10-25: NoBrainer pull request 1 is superseded by this port; it is still open and unanswered.
+- None of NoBrainer's own.
+- The open items of the shared code are in `mods/active/BetterBrainer/DESIGN.md`, Open items: Frequency receipts of a previous session after a quick re-entry, the scanner-view frame, and two measurements wanted before a decision.
