@@ -77,6 +77,8 @@ Never enable NoBrainer and BetterBrainer together: both automate the same input.
 - Fast exit: a re-entered terminal shows its last session's completion until this session's receipts arrive, so the Drill fast exit requires them (`drill.completed`).
 - Offline (`tests/reopen_spec.lua`, 2026-10-28): kept board 39 of 40 opened on the entry frame; mean solve from the interact 3.045 s against 3.143 s without the opening at 30 ms receipts, 3.224 s against 3.458 s at 165 ms. A re-hack after a decoder interrupt opens from the client's seed with no early exit; this case stalled before the fast-exit fix. Also covered: the first board from a rebuilt seed, a wrong board (switch-off, no mistake, holds continue, no later opening), a quick re-entry (no opening), W held through the entry, and a local server.
 
+Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2.77 s from entry to the last press, which no client-side change can beat.
+
 ## Source contracts
 | Use | Source path:line |
 |---|---|
@@ -121,6 +123,8 @@ Never enable NoBrainer and BetterBrainer together: both automate the same input.
 - Not yet tested in game: the Drill quick re-entry (cancel and re-enter within 0.3 s: no opening line), a hot join into a mission with Drill decoders, the servo skull module in its new form (skipped by the user on 2026-10-27) and the Frequency pipeline.
 - Smallest remaining test, as a client in a regular mission: as Skitarius with the hacking servo skull and auto-hack on, walk within 25 m of a hackable terminal: the skull should be ordered to it; solve a Frequency terminal at speed 5.
 - Smallest remaining Drill test, in `cm_habs` at Drill speed 5 with the DMF debug log on: right-click the moment a Drill opens and press E again at once. The re-entry should log no `Drill opening` line and still solve.
+
+- On this PC DMF sends mod warnings to the log only, so the both-enabled warning never shows in chat here.
 
 ## Open items
 - 2026-10-25: resolved. `NoBrainerDebug` (it read the 3.2 solvers through `mod._frame_snapshot()`) is retired to `mods/archived/`; diagnose with the DMF debug log, dt-cli probes and Census (`darktide-nobrainer-runtime-diagnostics`). NoBrainer keeps no debug-only APIs.
