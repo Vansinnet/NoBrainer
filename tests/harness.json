@@ -1,0 +1,15 @@
+{
+  "cwd": "workspace",
+  "run": [
+    "luajit {mod}/tests/speed_spec.lua",
+    "luajit {mod}/tests/search_spec.lua",
+    "luajit {mod}/tests/drill_spec.lua",
+    "luajit {mod}/tests/scan_marker_spec.lua",
+    "luajit {mod}/tests/reopen_spec.lua",
+    "luajit {mod}/tests/balance_spec.lua",
+    "luajit {mod}/tests/servo_skull_spec.lua"
+  ],
+  "helpers": [
+    "fixture.lua"
+  ]
+}
