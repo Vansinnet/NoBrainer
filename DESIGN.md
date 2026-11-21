@@ -126,6 +126,21 @@ Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2
 
 - On this PC DMF sends mod warnings to the log only, so the both-enabled warning never shows in chat here.
 
+## In-game tests still open
+
+What has been built and not yet seen in the game, one line per test (format in `docs/testing.md`; `python -I tools\mod-status.py --open-tests` lists every mod's). Remove a line when its test has been run and record the result under Runtime status. Older "untested" notes elsewhere in this file are history: this list is the current one.
+
+- [special] Hack a Frequency device (communications-hack event) at speed 5, DMF debug log on -> the log has `Frequency pipeline: three tests sent` and no `differed` line; the hack solves. (released; open since 2026-10-14)
+- [special] In cm_habs, re-hack a decoder after an interrupt, walking in with W held -> the Drill solves without closing by itself and the log has no `Drill: unexplained node` line. (released; open since 2026-11-08)
+- [special] In cm_habs at Drill speed 5, right-click the moment a Drill opens and press E again at once -> the re-entry logs no `Drill opening` line and still solves. (released; open since 2026-10-28)
+- [special] Hot join a cm_habs mission in progress and hack a decoder at Drill speed 5 -> it solves with no mistake; the log has an opening or one `differs` line, never `unexplained`. (released; open since 2026-10-28)
+- [special] Hot join a km_station mission in progress and hack a Symbols terminal, reroll limit 8 -> decisions log `(seed)` or `(average)`, the hack solves, no `reopening switched off` line. (released; open since 2026-10-25)
+- [special] At an Expedition Search terminal at speed 5, look away from the terminal (inside the view limit) during a stage -> no close-and-reopen for that stage, and the hack still solves. (released; open since 2026-10-25)
+- [special] In a mission with a scan objective, scan the three objects -> each highlight stays on while aiming away and goes out right after its own scan completes. (released; open since 2026-10-14)
+- [mission] As a character without a companion, auto-hack on, stand near a hackable terminal while tracing `SmartTagSystem.set_contextual_unit_tag` -> no order and no NoBrainer error. (released; open since 2026-11-08)
+- [mission] Disable the mod in Mod Options with a hack terminal open, enable it, then reopen the terminal -> no press or held key while disabled, no fail sound, and the reopened hack solves. (released; open since 2026-11-08)
+- [special] At about 300 ms ping in cm_habs, solve Drill decoders at speed 5 with the DMF debug log on -> count the `Drill press: waited` lines after confirmed holds (wanted before a decision). (released; open since 2026-11-08)
+
 ## Open items
 - 2026-10-25: resolved. `NoBrainerDebug` (it read the 3.2 solvers through `mod._frame_snapshot()`) is retired to `mods/archived/`; diagnose with the DMF debug log, dt-cli probes and Census (`darktide-nobrainer-runtime-diagnostics`). NoBrainer keeps no debug-only APIs.
 - 2026-10-25: exact Symbols lookahead seen as a client in one session; a hot join and more missions are unobserved.
