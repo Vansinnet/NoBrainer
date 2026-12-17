@@ -927,7 +927,8 @@ local function open_search_entry(seed, delay, options)
             f.env.table.clear(mg._symbols)
         end
         f.server._seed, f.client._seed = level_seed + 2, nil
-        register_client_seed(f, level_seed)
+        -- wrong_seed: the client counts from another level seed (a registration order it cannot reproduce).
+        register_client_seed(f, level_seed + (options.wrong_seed and 50 or 0))
     end
     return f, n
 end
@@ -973,6 +974,7 @@ for _, case in ipairs({ { "first board from the rebuilt client seed", true, "fir
                     eq(f.first_move, f.setup_t, "seed " .. seed .. ": the opening ran on the setup frame")
                 end
                 eq(count(f, "openings switched off"), 0, "seed " .. seed .. ": switched off")
+                eq(count(f, "differs"), 0, "seed " .. seed .. ": board predicted")
                 local g, m = open_search_entry(seed, delay, { first_seed = case[2], no_opening = true })
                 without[#without + 1] = assert(enter_search(g, m), "seed " .. seed .. ": stalled without opening")
                 eq(g.server._mistakes, 0)
@@ -1000,6 +1002,41 @@ test("Search opening the server does not run: no mistake, solves, openings switc
         if count(f, "^Search opening: frame") == 1 then switched = switched + count(f, "openings switched off") end
     end
     assert(switched >= 15, "too few switch-offs: " .. switched)
+end)
+
+test("Search opening on a wrong board: no mistake, openings off, the next terminal does not open", function()
+    local switched = 0
+    for seed = 1, 20 do
+        local SWITCHED = "differs from the first seed prediction, openings switched off"
+        local f, n = open_search_entry(seed, 0.05, { first_seed = true, wrong_seed = true })
+        assert(enter_search(f, n), "seed " .. seed .. ": stalled")
+        eq(f.server._mistakes, 0, "seed " .. seed .. ": mistake")
+        if count(f, SWITCHED) == 1 then
+            switched = switched + 1
+            -- Leave a second session once the check has switched openings off; then enter another terminal's first
+            -- board, which the server deals fresh and the client would still predict wrongly.
+            local g, i = open_search_entry(seed, 0.05, { first_seed = true, wrong_seed = true })
+            g:press_interact()
+            for _ = 1, 400 do
+                if count(g, SWITCHED) == 1 then break end
+                g:ctick(i); i = i + 1
+            end
+            eq(count(g, SWITCHED), 1, "seed " .. seed .. ": switched off in the second session")
+            g.visible = false
+            g:press_cancel()
+            i = walk(g, i, 0.4)
+            g.visible = true
+            for _, mg in ipairs({ g.server, g.client }) do
+                g.env.table.clear(mg._decode_targets)
+                g.env.table.clear(mg._symbols)
+            end
+            g.server._seed, g.client._seed = 7000 + seed * 13, nil
+            assert(enter_search(g, i), "seed " .. seed .. ": stalled on the next entry")
+            eq(g.server._mistakes, 0, "seed " .. seed .. ": mistake")
+            eq(count(g, "^Search opening: frame"), 1, "seed " .. seed .. ": no opening after the switch-off")
+        end
+    end
+    assert(switched >= 15, "too few switch-offs on a wrong board: " .. switched)
 end)
 
 test("Search opening only at speed 5", function()

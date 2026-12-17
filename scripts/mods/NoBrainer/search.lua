@@ -76,8 +76,9 @@ return function(ctx)
     -- Client minigame -> whether the recentre arrived since our own last start (false: not yet).
     local recentred = setmetatable({}, { __mode = "k" })
     -- Seed-predicted opening: the first step on the entry frame, before any setup receipt (speed 5 only).
-    local seeded = true -- cleared after an opening step the server did not run as sent
+    local seeded = true -- cleared after an opening step the server did not run as sent, or a board that differed
     local entry, entry_frame, adopt -- the planned entry step, the frame last planned, the step the new session adopts
+    local checking -- the adopted step's predicted target, until this session's first board confirms or refutes it
     local stopped = setmetatable({}, { __mode = "k" }) -- minigame -> gameplay time its last session stopped
     local center_x, center_y = math.floor(Settings.decode_search_board_width / 2),
         math.floor(Settings.decode_search_board_height / 2)
@@ -134,7 +135,7 @@ return function(ctx)
         cache_game, cache_stage, cache_symbols, cache_target, cache_x, cache_y = nil, nil, nil, nil, nil, nil
         widgets = nil
         press_t, hold_from, hold_stage = nil, nil, nil
-        stale_x, stale_y, stale_t, unverified = nil, nil, nil, false
+        stale_x, stale_y, stale_t, unverified, checking = nil, nil, nil, false, nil
         ack_wait, press_frame = nil, nil
         reopen_stage, plan_stage, reopened, recentre_until = nil, nil, nil, nil
         -- A new mission re-arms the pre-send and the reopen after a miss (one timeout and resync at most per mission).
@@ -198,6 +199,7 @@ return function(ctx)
             -- The opening step ran on the server's setup frame, from the recentred cursor.
             pending[1] = { x = adopt.to_x, y = adopt.to_y, start_y = center_y, diagonal = adopt.diagonal,
                 until_t = t + ack_timeout + 0.1, entry = true }
+            checking = { x = adopt.tx, y = adopt.ty, source = adopt.source }
             cursor_x, cursor_y, move_release, last_move_frame, adopt = center_x, center_y, true, adopt.frame, nil
         end
         local s = mg:current_stage()
@@ -284,6 +286,19 @@ return function(ctx)
             end
         end
         target_x, target_y = target(mg, plan_stage)
+        if checking and target_x and not plan_stage then
+            -- The first board this session shows: the predicted position must hold the current target there.
+            local found, wanted = mg:get_symbols_for_target(checking.x, checking.y), mg:current_decode_target()
+            for i = 1, cw * ch do
+                if found[i] ~= wanted[i] then
+                    seeded = false
+                    ctx.mod:debug("Search opening: the received board differs from the %s prediction, "
+                        .. "openings switched off", checking.source)
+                    break
+                end
+            end
+            checking = nil
+        end
         local changed = cursor_x ~= cursor.x or cursor_y ~= cursor.y
         if changed then
             ctx.mod:debug("Search cursor: t %.3f, %s,%s -> %d,%d, pending %d", t, tostring(cursor_x), tostring(cursor_y),
@@ -459,7 +474,7 @@ return function(ctx)
                         local mx = dx == 0 and 0 or dx > 0 and 1 or -1
                         local my = dy == 0 and 0 or dy > 0 and -1 or 1
                         entry = { mg = mg, t = t, frame = frame, x = mx, y = my, to_x = CX + mx, to_y = CY - my,
-                            diagonal = mx ~= 0 and my ~= 0 }
+                            diagonal = mx ~= 0 and my ~= 0, tx = tx, ty = ty, source = source }
                         ctx.mod:debug("Search opening: frame %d, step to %d,%d toward %d,%d (%s board)", frame,
                             CX + mx, CY - my, tx, ty, source)
                     end

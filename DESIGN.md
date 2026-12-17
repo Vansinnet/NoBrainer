@@ -121,8 +121,8 @@ Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2
   - Kept board: the client's own symbols and `_decode_targets` at its current stage (`kept`).
   - First board: `MinigameDecodeSearch.generate_board` on a scratch table from the terminal's first seed, `ctx.initial_seed` (`first seed`). The server deals each Search terminal's board once, so a later entry always has a kept board.
   - On the session start the solver adopts the step as pending from the centre. When the recentre and the step land in one frame, the recentre hook (`recentred`) ends the stale-cursor wait.
-- A step never scores, so a wrong board costs a step, never a mistake. A step the server does not run as sent (no cursor change in time, or another cursor) switches openings off for the mission, after the ordinary resync. No opening within 0.3 s of the terminal's last local stop (the server's repeat timer, `minigame_decode_search.lua:214-216`). After a mod reload mid-mission the first seeds are unknown, so a new terminal does not open until the next mission.
-- Offline (`tests/reopen_spec.lua`, 2026-12-17, transition skip off): first board 40 of 40 opened, mean solve 1.280 s against 1.359 s at 30 ms receipts, 2.154 s against 2.394 s at 165 ms; kept board 1.271 against 1.311 s and 2.207 against 2.247 s (without the opening the solver already moves two frames after a kept entry). Also covered: a step the server does not run (no mistake, switch-off) and no opening below speed 5.
+- A step never scores, so a wrong board costs a step, never a mistake. Two checks switch openings off for the mission: the session's first board must hold the current target at the predicted position (a wrong seed would otherwise cost a step at every terminal), and the server must run the step as sent (no cursor change in time, or another cursor, ends in the ordinary resync). No opening within 0.3 s of the terminal's last local stop (the server's repeat timer, `minigame_decode_search.lua:214-216`). After a mod reload mid-mission the first seeds are unknown, so a new terminal does not open until the next mission.
+- Offline (`tests/reopen_spec.lua`, 2026-12-17, transition skip off): first board 40 of 40 opened, mean solve 1.280 s against 1.359 s at 30 ms receipts, 2.154 s against 2.394 s at 165 ms; kept board 1.271 against 1.311 s and 2.207 against 2.247 s (without the opening the solver already moves two frames after a kept entry). Also covered: a step the server does not run (no mistake, switch-off), a wrong first-seed board (no mistake, switch-off, the next terminal does not open; fails without the board check) and no opening below speed 5.
 
 ## Source contracts
 | Use | Source path:line |
@@ -140,16 +140,16 @@ Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2
 
 ## Tests
 Offline evidence, not in-game results; `tests/harness.json` says how they run.
-- Counts at 4.3.0 (2026-11-08): speed 85/85, search 25/25, drill 36/36, reopen 32/32, balance 7/7, scan markers 4/4, servo skull 5/5. Since 2026-12-17 reopen 38/38 (six Search opening cases).
+- Counts at 4.3.0 (2026-11-08): speed 85/85, search 25/25, drill 36/36, reopen 32/32, balance 7/7, scan markers 4/4, servo skull 5/5. Since 2026-12-17 reopen 39/39 (seven Search opening cases).
 - `speed_spec.lua`, `search_spec.lua`, `drill_spec.lua`, `balance_spec.lua`, `scan_marker_spec.lua`: the same files as BetterBrainer's (its `DESIGN.md`, Tests).
   - They include the 12 lifecycle cases and the 4 held-key and click Search cases of 2026-11-08; the Search cases fail without the fix.
-- `reopen_spec.lua`, 38 cases in four groups:
+- `reopen_spec.lua`, 39 cases in four groups:
   - 24 reopen and pipeline cases (2026-10-25), listed in the next two lines.
   - A corrected session that comes back (Search and Symbols, fail without the fix); an expedition terminal on a locked chest (fails without the fix; an openable chest in focus still blocks the reopen); Search transition skip.
   - Symbols reroll (average board and exact boards from the server or a rebuilt client seed); a replayed old session before the re-entry; the player's own cancel right after a re-entry; a session lost without on_exit; the Frequency pipeline.
   - Seven Drill opening cases (Drill seed-predicted opening, Offline).
   - One Drill case with W held into a first hack and a re-hack; it fails without the 2026-11-08 input fix.
-  - Six Search opening cases (Search seed-predicted opening, Offline).
+  - Seven Search opening cases (Search seed-predicted opening, Offline).
 - `servo_skull_spec.lua`, 5 cases: one is the no-companion case (no scan, no order), which fails without the companion gate.
 - Results and cases of the BetterBrainer builds that had the reopen features are in `mods/active/BetterBrainer/tests/README.md` history (before b67e52a).
 
@@ -181,6 +181,7 @@ What has been built and not yet seen in the game, one line per test (format in `
 - [special] Hot join a km_station mission in progress and hack a Symbols terminal, reroll limit 8 -> decisions log `(seed)` or `(average)`, the hack solves, no `reopening switched off` line. (released; open since 2026-10-25)
 - [mission] As a character without a companion, auto-hack on, stand near a hackable terminal while tracing `SmartTagSystem.set_contextual_unit_tag` -> no order and no NoBrainer error. (released; open since 2026-11-08)
 - [mission] Disable the mod in Mod Options with a hack terminal open, enable it, then reopen the terminal -> no press or held key while disabled, no fail sound, and the reopened hack solves. (released; open since 2026-11-08)
+- [mission] At Search speed 5 with the DMF debug log on, hack every Search terminal of a new Power Matrix HL-17-36 or Consignment Yard HL-17-36 mission -> each first hack logs `Search opening ... (first seed board)` and no `differs` or `switched off` line. (unreleased; open since 2026-12-17)
 
 ## In-game tests written off
 Written off 2026-11-22: the user judged these to confirm features that already work for players; only tests that could reveal a hidden problem (a log error, something left on screen or in memory, a stuck input) stay open. Never run; kept as a record of what was not seen in game.
