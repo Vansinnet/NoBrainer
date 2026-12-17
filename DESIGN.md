@@ -1,8 +1,8 @@
 # NoBrainer design notes
 
 Status: 4.3.0 is released (tag `v4.3.0`, 2026-11-09, GitHub only), together with BetterBrainer 1.2.0 with the same shared code.
-No shipped file has changed since the tag. ModID `NoBrainer`.
-Verified static and offline (Tests). Seen in game as a client of a mission server (Runtime status): Symbols reroll, Search transition skip, the Drill opening, the Balance centre hold, the servo skull command and the 2026-11-08 input fixes.
+Since the tag: the Search seed-predicted opening (2026-12-17, not released). ModID `NoBrainer`.
+Verified static and offline (Tests). Seen in game as a client of a mission server (Runtime status): Symbols reroll, Search transition skip, the Drill opening, the Search opening, the Balance centre hold, the servo skull command and the 2026-11-08 input fixes.
 Not confirmed in game: the Frequency pipeline and the other lines of In-game tests still open.
 Never enable NoBrainer and BetterBrainer together: both automate the same input.
 
@@ -42,6 +42,7 @@ Never enable NoBrainer and BetterBrainer together: both automate the same input.
   - Network forging is impossible: the server registers only `rpc_minigame_sync_frequency_test_frequency` from clients (`minigame_system.lua:8-43`).
 - 2026-10-28: the Drill fast exit waits for this session's receipts (`drill.completed`). Found while building the opening: on a re-hack of the same terminal (a decoder needs one after every interrupt) the client still shows the solved stage until the new setup's receipt, so the fast exit cancelled the new session as soon as the scanner view was open (offline harness; not seen in game). BetterBrainer got the same fix the same day (user: "Ja, rätta den").
 - 2026-10-28 (user: "bygg den i nobrainer först, och fungerar den bra lägger vi in den i betterbrainer också"): Balance holds the point as close to the centre as the server allows.
+- 2026-12-17 (user: "jag skulle bara vilja ha det på hastighet 5", then a before/after measurement in game): the Search seed-predicted opening, speed 5 only. Built in NoBrainer first; BetterBrainer had parked it on 2026-11-08 (its `DESIGN.md`, Decisions).
   - Built in NoBrainer first; after the in-game passes the same day BetterBrainer got the same `balance.lua` (user: "Ja, BetterBrainer").
 - 2026-10-25: NoBrainer keeps no debug-only APIs. `NoBrainerDebug` (it read the 3.2 solvers through `mod._frame_snapshot()`) is retired to `mods/archived/`; runtime diagnosis follows `darktide-nobrainer-runtime-diagnostics`.
 
@@ -114,6 +115,15 @@ Never enable NoBrainer and BetterBrainer together: both automate the same input.
 
 Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2.77 s from entry to the last press, which no client-side change can beat.
 
+## Search seed-predicted opening (`search.lua`, `NoBrainer.lua`)
+- Why: without it the first step waits for the setup receipts (board, stage, recentre), about one round trip after the entry. A Search setup goes straight to gameplay (`minigame_base.lua:82-92`), recentres the cursor and keeps the board and stage while it has targets, else deals a board from the minigame's seed (`minigame_decode_search.lua:68-86`), and the server runs the entry frame's input right after it (`player_character_state_minigame.lua:138-148,376-402`).
+- How: on the entry frame the core asks `search.entry_input` after `drill.entry_input`. At speed 5 with auto-solve on, Search predicts the target nearest the centre and sends one step toward it:
+  - Kept board: the client's own symbols and `_decode_targets` at its current stage (`kept`).
+  - First board: `MinigameDecodeSearch.generate_board` on a scratch table from the terminal's first seed, `ctx.initial_seed` (`first seed`). The server deals each Search terminal's board once, so a later entry always has a kept board.
+  - On the session start the solver adopts the step as pending from the centre. When the recentre and the step land in one frame, the recentre hook (`recentred`) ends the stale-cursor wait.
+- A step never scores, so a wrong board costs a step, never a mistake. A step the server does not run as sent (no cursor change in time, or another cursor) switches openings off for the mission, after the ordinary resync. No opening within 0.3 s of the terminal's last local stop (the server's repeat timer, `minigame_decode_search.lua:214-216`). After a mod reload mid-mission the first seeds are unknown, so a new terminal does not open until the next mission.
+- Offline (`tests/reopen_spec.lua`, 2026-12-17, transition skip off): first board 40 of 40 opened, mean solve 1.280 s against 1.359 s at 30 ms receipts, 2.154 s against 2.394 s at 165 ms; kept board 1.271 against 1.311 s and 2.207 against 2.247 s (without the opening the solver already moves two frames after a kept entry). Also covered: a step the server does not run (no mistake, switch-off) and no opening below speed 5.
+
 ## Source contracts
 | Use | Source path:line |
 |---|---|
@@ -130,15 +140,16 @@ Drill's floor at speed 5 is the server's timers (Decisions, 2026-10-28): about 2
 
 ## Tests
 Offline evidence, not in-game results; `tests/harness.json` says how they run.
-- Counts at 4.3.0 (2026-11-08): speed 85/85, search 25/25, drill 36/36, reopen 32/32, balance 7/7, scan markers 4/4, servo skull 5/5.
+- Counts at 4.3.0 (2026-11-08): speed 85/85, search 25/25, drill 36/36, reopen 32/32, balance 7/7, scan markers 4/4, servo skull 5/5. Since 2026-12-17 reopen 38/38 (six Search opening cases).
 - `speed_spec.lua`, `search_spec.lua`, `drill_spec.lua`, `balance_spec.lua`, `scan_marker_spec.lua`: the same files as BetterBrainer's (its `DESIGN.md`, Tests).
   - They include the 12 lifecycle cases and the 4 held-key and click Search cases of 2026-11-08; the Search cases fail without the fix.
-- `reopen_spec.lua`, 32 cases in three groups:
+- `reopen_spec.lua`, 38 cases in four groups:
   - 24 reopen and pipeline cases (2026-10-25), listed in the next two lines.
   - A corrected session that comes back (Search and Symbols, fail without the fix); an expedition terminal on a locked chest (fails without the fix; an openable chest in focus still blocks the reopen); Search transition skip.
   - Symbols reroll (average board and exact boards from the server or a rebuilt client seed); a replayed old session before the re-entry; the player's own cancel right after a re-entry; a session lost without on_exit; the Frequency pipeline.
   - Seven Drill opening cases (Drill seed-predicted opening, Offline).
   - One Drill case with W held into a first hack and a re-hack; it fails without the 2026-11-08 input fix.
+  - Six Search opening cases (Search seed-predicted opening, Offline).
 - `servo_skull_spec.lua`, 5 cases: one is the no-companion case (no scan, no order), which fails without the companion gate.
 - Results and cases of the BetterBrainer builds that had the reopen features are in `mods/active/BetterBrainer/tests/README.md` history (before b67e52a).
 
@@ -146,6 +157,7 @@ Offline evidence, not in-game results; `tests/harness.json` says how they run.
 Every row is a client of a mission server with only NoBrainer enabled. The 2026-11-09 rows ran the 2026-11-08 build, which shipped as 4.3.0. Full records: `DESIGN-HISTORY.md`.
 - Search input fix, `fm_cargo`, speed 5, 2026-11-09: three hacks with W held and left-clicks throughout, three presses each, no mistake, about 1.0-1.3 s per hack (report `tools/auspex/captures/report-20261109-215445`).
 - Drill re-entries, `cm_habs`, speed 1 and 5, 2026-11-09: repeated cancel and re-entry with W held; every move and hold selected the predicted node, openings from the `kept board` on their entry frame, no session closed by itself.
+- Search seed-predicted opening, Power Matrix HL-17-36 (`lm_cooling`), speed 5, transition skip off, about 45 ms ping, 2026-12-17 (Auspex traces `search-before`, `search-before-2`, `search-after`, `search-after-2`): before, two hacks without the opening (the 4.3.0 build, and the new build after a mid-mission reload, which has no first seeds), the first step's receipt came 0.190 s after the client's start, with the setup receipts at 0.091; after, in a new mission, both hacks logged `Search opening ... (first seed board)` on the right target and their step arrived with the setup receipts, 0.092 and 0.084 s after the start. About 0.1 s saved per first hack at that ping; hacks 1.67 and 1.41 s before, 1.25 and 1.24 s after (board-dependent); no mistake, no switch-off, no resync. 45 hook targets through DMF, `MinigameDecodeSearch.stop` new, no origin conflicts.
 - Drill seed-predicted opening and fast-exit receipt check, `cm_habs`, speed 5, f2a125b, 2026-10-28: openings from the `(first seed board)`, the `(seed board)` after decoder interrupts and the `(kept board)`, each registered on its entry frame; holds at press + 0.635 s; no `differs` or `unexplained`.
   - Neither re-hack closed by itself; no A/B against 1.0.5's fast exit. A re-hack after an interrupt with the solved board still shown is offline only.
 - Symbols reroll with exact lookahead, `km_station`, limit 8: 2026-10-27 (4.1.1) 21 rerolls and 5 kept boards, all `(seed)`, resumes 0.075-0.178 s after the request; 2026-11-09 one reroll and a kept board, `(seed)`, resume after 0.174 s. No switch-off.

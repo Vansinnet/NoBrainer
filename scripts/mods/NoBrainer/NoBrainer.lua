@@ -509,8 +509,9 @@ local function solve_input(action, original)
     end
     if action == "interact_pressed" then return original end
     if not active and MOVEMENT[action] and not sampling_ephemeral and entering_minigame() then
-        -- Drill may open with a seed-predicted move; anything else gets neutral input.
-        local value = entering_game and drill.entry_input(action, entering_game, sampling_time)
+        -- Drill and Search may open with a seed-predicted move; anything else gets neutral input.
+        local value = entering_game and (drill.entry_input(action, entering_game, sampling_time)
+            or search.entry_input(action, entering_game, sampling_time))
         if value ~= nil then return value end
         return action == "move" and Vector3(0, 0, 0) or 0
     end

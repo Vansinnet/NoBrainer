@@ -2,6 +2,50 @@ local Settings = require("scripts/settings/minigame/minigame_settings")
 local ViewSettings = require("scripts/ui/views/scanner_display_view/scanner_display_view_decode_search_settings")
 local UIWidget = require("scripts/managers/ui/ui_widget")
 local HOLD = 0.08 -- about four frames from the native resume (observed: press + 0.6/0.25 s + two frames)
+local REENTRY = Settings.decode_move_delay + 0.05 -- the server keeps its repeat timer across sessions
+local W, H = Settings.decode_search_board_width, Settings.decode_search_board_height
+local CW, CH = Settings.decode_search_cursor_width, Settings.decode_search_cursor_height
+local CX, CY = math.floor(W / 2), math.floor(H / 2)
+local scratch = { _symbols = {}, _decode_targets = {}, _stage_amount = Settings.decode_search_stage_amount,
+    _board_width = W, _board_height = H, _cursor_width = CW, _cursor_height = CH }
+
+-- The board and stage the server plays after its setup (minigame_decode_search.lua:68-86): the kept ones while it has
+-- targets, else a board from the minigame's seed. A client never receives a seed; before any board the terminal's
+-- first seed matches the server's. Returns the target position nearest the centre, where setup puts the cursor.
+local function predict(ctx, mg)
+    local symbols, wanted, source = mg._symbols, nil, "kept"
+    if #mg._decode_targets > 0 then
+        local stage = mg._current_stage
+        wanted = stage and mg._decode_targets[stage]
+    else
+        local seed, Search = ctx.initial_seed(mg._minigame_extension), CLASS.MinigameDecodeSearch
+        if type(seed) ~= "number" or not Search then return nil end
+        Search.generate_board(setmetatable(scratch, { __index = Search }), seed)
+        symbols, wanted, source = scratch._symbols, scratch._decode_targets[1], "first seed"
+    end
+    if not wanted or #wanted ~= CW * CH or #symbols ~= W * H then return nil end
+    local best_x, best_y, best_steps, best_distance
+    for y = 1, H - CH + 1 do
+        for x = 1, W - CW + 1 do
+            local matches = true
+            for i = 1, CW * CH do
+                local col, row = (i - 1) % CW, math.floor((i - 1) / CW)
+                if symbols[x + col + (y + row - 1) * W] ~= wanted[i] then
+                    matches = false
+                    break
+                end
+            end
+            if matches then
+                local dx, dy = math.abs(x - CX), math.abs(y - CY)
+                local steps, distance = math.max(dx, dy), dx + dy
+                if not best_steps or steps < best_steps or steps == best_steps and distance < best_distance then
+                    best_x, best_y, best_steps, best_distance = x, y, steps, distance
+                end
+            end
+        end
+    end
+    return best_x, best_y, source
+end
 
 return function(ctx)
     local MOVE, PRIMARY, movement = ctx.MOVE, ctx.PRIMARY, ctx.movement
@@ -31,6 +75,10 @@ return function(ctx)
     local recentre_until -- resumed: the shown cursor predates the recentre until its receipt or this time
     -- Client minigame -> whether the recentre arrived since our own last start (false: not yet).
     local recentred = setmetatable({}, { __mode = "k" })
+    -- Seed-predicted opening: the first step on the entry frame, before any setup receipt (speed 5 only).
+    local seeded = true -- cleared after an opening step the server did not run as sent
+    local entry, entry_frame, adopt -- the planned entry step, the frame last planned, the step the new session adopts
+    local stopped = setmetatable({}, { __mode = "k" }) -- minigame -> gameplay time its last session stopped
     local center_x, center_y = math.floor(Settings.decode_search_board_width / 2),
         math.floor(Settings.decode_search_board_height / 2)
     local width, height = Settings.decode_search_board_width, Settings.decode_search_board_height
@@ -90,7 +138,7 @@ return function(ctx)
         ack_wait, press_frame = nil, nil
         reopen_stage, plan_stage, reopened, recentre_until = nil, nil, nil, nil
         -- A new mission re-arms the pre-send and the reopen after a miss (one timeout and resync at most per mission).
-        if reason == "gameplay_exit" then holding, reopening = true, true end
+        if reason == "gameplay_exit" then holding, reopening, seeded = true, true, true end
     end
 
     -- The core resumes us in the new session of the same minigame. setup_game kept the stage and board, recentred
@@ -130,6 +178,8 @@ return function(ctx)
             end
             ctx.mod:debug("Search session: t %.3f, stage %s, cursor %s", t, tostring(mg:current_stage()),
                 cursor and cursor.x .. "," .. cursor.y or "none")
+            adopt = entry and entry.mg == mg and t - entry.t < 1 and entry or nil
+            entry = nil
         end
         if observed == t then return end
         observed = t
@@ -143,6 +193,12 @@ return function(ctx)
             elseif #pending == 0 then move_limit = 2 end
             base_timeout = math.min(3.2, math.max(0.8, rtt * 2 + 0.2))
             ack_timeout, next_ping = math.min(3.2, base_timeout * backoff), t + 1
+        end
+        if adopt then
+            -- The opening step ran on the server's setup frame, from the recentred cursor.
+            pending[1] = { x = adopt.to_x, y = adopt.to_y, start_y = center_y, diagonal = adopt.diagonal,
+                until_t = t + ack_timeout + 0.1, entry = true }
+            cursor_x, cursor_y, move_release, last_move_frame, adopt = center_x, center_y, true, adopt.frame, nil
         end
         local s = mg:current_stage()
         if plan_stage and s and s >= plan_stage then
@@ -213,7 +269,8 @@ return function(ctx)
         if stale_x then
             -- Neither move nor press from the old cursor. Only the recentre ends the wait; a late result of the
             -- earlier session's last move arrives before it (one ordered channel) and only replaces the old cursor.
-            if cursor.x == center_x and cursor.y == center_y then
+            -- With an opening step pending, the recentre and the step can land in one frame: the hook saw the recentre.
+            if cursor.x == center_x and cursor.y == center_y or pending[1] and pending[1].entry and recentred[mg] then
                 ctx.mod:debug("Search reopen: t %.3f, recentre seen", t)
                 stale_x, stale_y, stale_t = nil, nil, nil
             elseif t < stale_t + ack_timeout then
@@ -265,6 +322,10 @@ return function(ctx)
             if pending[1] and pending[1].held then
                 holding = false
                 ctx.mod:debug("Search hold: %s, holding switched off", mismatch and "unexpected cursor" or "no result")
+            end
+            if pending[1] and pending[1].entry then
+                seeded = false
+                ctx.mod:debug("Search opening: %s, openings switched off", mismatch and "unexpected cursor" or "no result")
             end
             if reopened and reopening then
                 reopening = false
@@ -380,9 +441,41 @@ return function(ctx)
         return movement(action, move_x, move_y)
     end
 
+    -- The entry frame is sampled before the state initializes `mg`, and the server runs it right after its setup
+    -- (player_character_state_minigame.lua:138-148,376-402), already in gameplay at the centre (minigame_base.lua:82-92).
+    -- A step never scores, so a wrong prediction costs a step, never a mistake.
+    function module.entry_input(action, mg, t)
+        if not mg.get_symbols_for_target then return nil end
+        local frame = ctx.input_frame
+        if frame and t and entry_frame ~= frame then
+            entry_frame = frame
+            if not (entry and entry.mg == mg and t - entry.t < Settings.decode_move_delay) then
+                entry = nil
+                if seeded and ctx.settings.enable_expedition_auto_solve and ctx.pacing("expedition_solve_speed") == 0
+                    and not (stopped[mg] and t - stopped[mg] <= REENTRY) then
+                    local tx, ty, source = predict(ctx, mg)
+                    local dx, dy = tx and tx - CX or 0, ty and ty - CY or 0
+                    if dx ~= 0 or dy ~= 0 then
+                        local mx = dx == 0 and 0 or dx > 0 and 1 or -1
+                        local my = dy == 0 and 0 or dy > 0 and -1 or 1
+                        entry = { mg = mg, t = t, frame = frame, x = mx, y = my, to_x = CX + mx, to_y = CY - my,
+                            diagonal = mx ~= 0 and my ~= 0 }
+                        ctx.mod:debug("Search opening: frame %d, step to %d,%d toward %d,%d (%s board)", frame,
+                            CX + mx, CY - my, tx, ty, source)
+                    end
+                end
+            end
+        end
+        if entry and entry.frame == frame then return movement(action, entry.x, entry.y) end
+    end
+
     function module.settings_changed(id)
         if id == "enable_expedition_auto_solve" or id == "expedition_solve_speed" then module.reset("settings") end
     end
+
+    ctx.mod:hook_safe("MinigameDecodeSearch", "stop", function(self, is_automatic)
+        if is_automatic ~= nil then stopped[self] = ctx.time() end
+    end)
 
     ctx.mod:hook_safe("MinigameDecodeSearch", "start", function(self, player)
         if self._is_server == false and ctx.is_local_player(player) then recentred[self] = false end

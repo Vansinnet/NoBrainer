@@ -910,6 +910,108 @@ test("Drill with W held 0.6s into a first hack and a re-hack, with and without t
     end
 end)
 
+-- Search seed-predicted opening (DESIGN.md): the first step on the entry frame, from the recentred cursor the server's
+-- setup leaves (minigame_decode_search.lua:68-86). Speed 5 only; transition skip off, as in BetterBrainer.
+local SEARCH5 = { expedition_solve_speed = 5, enable_expedition_reopen = false, enable_scan = false, enable_auto_scan = false }
+
+local function open_search_entry(seed, delay, options)
+    options = options or {}
+    local f = open_search(seed, options.values or SEARCH5, delay, options)
+    if options.no_opening then f.modules.search.entry_input = function() end end
+    local n = leave(f, 0.4)
+    if options.first_seed then
+        -- A terminal no client has seen a board of: the server deals from its extension seed, level seed + 2.
+        local level_seed = 4000 + seed * 29
+        for _, mg in ipairs({ f.server, f.client }) do
+            f.env.table.clear(mg._decode_targets)
+            f.env.table.clear(mg._symbols)
+        end
+        f.server._seed, f.client._seed = level_seed + 2, nil
+        register_client_seed(f, level_seed)
+    end
+    return f, n
+end
+
+-- Interact at frame n and solve. Records the server's setup time and first cursor step.
+local function enter_search(f, n)
+    local server, start, started = f.server, f.t, false
+    local setup, axis = server.setup_game, server.on_axis_set
+    f.setup_t, f.first_move = nil, nil
+    server.setup_game = function(self) f.setup_t = f.t - LAG * STEP; return setup(self) end
+    server.on_axis_set = function(self, t, x, y)
+        local cursor = self._cursor_position
+        local cx, cy = cursor and cursor.x, cursor and cursor.y
+        local result = axis(self, t, x, y)
+        cursor = self._cursor_position
+        if f.setup_t and not f.first_move and cursor and (cursor.x ~= cx or cursor.y ~= cy) then f.first_move = t end
+        return result
+    end
+    f:press_interact()
+    for i = n, n + 3000 do
+        f:ctick(i)
+        if f.setup_t then started = true end
+        if started and server:is_completed() and (not f.client or f.client:is_completed()) then
+            server.setup_game, server.on_axis_set = nil, nil
+            return f.t - start, i + 1
+        end
+    end
+end
+
+for _, case in ipairs({ { "first board from the rebuilt client seed", true, "first seed" }, { "kept board", false, "kept" } }) do
+    for _, delay in ipairs({ 0.03, 0.165 }) do
+        test(string.format("Search opening on a %s: entry-frame step, zero mistakes, receipt delay=%.3f", case[1], delay),
+            function()
+            local with, without, opened = {}, {}, 0
+            for seed = 1, 40 do
+                local f, n = open_search_entry(seed, delay, { first_seed = case[2] })
+                with[#with + 1] = assert(enter_search(f, n), "seed " .. seed .. ": stalled")
+                eq(f.server._mistakes, 0, "seed " .. seed .. ": mistake")
+                local lines = count(f, "^Search opening: frame %d+, step to %d,%d toward %d,%d %(" .. case[3] .. " board%)")
+                assert(lines <= 1, "seed " .. seed .. ": one opening per entry")
+                if lines == 1 then
+                    opened = opened + 1
+                    eq(f.first_move, f.setup_t, "seed " .. seed .. ": the opening ran on the setup frame")
+                end
+                eq(count(f, "openings switched off"), 0, "seed " .. seed .. ": switched off")
+                local g, m = open_search_entry(seed, delay, { first_seed = case[2], no_opening = true })
+                without[#without + 1] = assert(enter_search(g, m), "seed " .. seed .. ": stalled without opening")
+                eq(g.server._mistakes, 0)
+                assert(g.first_move > g.setup_t, "seed " .. seed .. ": without the opening the first step waits")
+            end
+            print(string.format("  mean solve %.3fs with the opening (%d of 40 opened), %.3fs without", mean(with), opened,
+                mean(without)))
+            if not baseline then
+                assert(opened >= 36, "most boards open on the entry frame")
+                assert(mean(with) < mean(without) - 0.02, "the opening saves time")
+                if case[2] then assert(mean(with) < mean(without) - delay, "a first board saves a receipt delay") end
+            end
+        end)
+    end
+end
+
+test("Search opening the server does not run: no mistake, solves, openings switched off", function()
+    local switched = 0
+    for seed = 1, 20 do
+        local f, n = open_search_entry(seed, 0.05, { first_seed = true })
+        -- The server's repeat timer still runs from an earlier step (minigame_decode_search.lua:214-216).
+        f.server._last_move = f.t
+        assert(enter_search(f, n), "seed " .. seed .. ": stalled")
+        eq(f.server._mistakes, 0, "seed " .. seed .. ": mistake")
+        if count(f, "^Search opening: frame") == 1 then switched = switched + count(f, "openings switched off") end
+    end
+    assert(switched >= 15, "too few switch-offs: " .. switched)
+end)
+
+test("Search opening only at speed 5", function()
+    local values = { expedition_solve_speed = 4, enable_expedition_reopen = false, enable_scan = false, enable_auto_scan = false }
+    for seed = 1, 10 do
+        local f, n = open_search_entry(seed, 0.05, { first_seed = true, values = values })
+        assert(enter_search(f, n), "seed " .. seed .. ": stalled")
+        eq(f.server._mistakes, 0)
+        eq(count(f, "^Search opening: frame"), 0, "seed " .. seed .. ": opened below speed 5")
+    end
+end)
+
 test("Frequency on a local server: every stage in the first press frame", function()
     local times = {}
     for seed = 1, 20 do
