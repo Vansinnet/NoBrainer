@@ -91,7 +91,8 @@ local function run(rtt, host, seed, lag, kicks)
                 disrupt, fails = S.balance_disrupt_interval, fails + 1
             elseif disrupt <= 0 then
                 disrupt = disrupt + S.balance_disrupt_interval
-                local angle = math.random(0, math.pi * 2)
+                -- The game's math.random(0, math.pi * 2) is the engine's and returns 0-6 (seen live); LuaJIT's returns 0-7.
+                local angle = math.random(0, 6)
                 if kicks then
                     speed.x = speed.x + math.cos(angle) * S.balance_disrupt_power
                     speed.y = speed.y - math.sin(angle) * S.balance_disrupt_power
