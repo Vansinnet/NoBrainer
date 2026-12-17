@@ -916,7 +916,14 @@ local SEARCH5 = { expedition_solve_speed = 5, enable_expedition_reopen = false, 
 
 local function open_search_entry(seed, delay, options)
     options = options or {}
-    local f = open_search(seed, options.values or SEARCH5, delay, options)
+    local f = fixture(options.values or SEARCH5)
+    local Search = f.env.MinigameDecodeSearch
+    local init = Search.init
+    Search.init = function(self, unit, is_server, _, context) return init(self, unit, is_server, 1000 + seed * 7, context) end
+    f:open("decode_search", true, delay)
+    Search.init = init
+    f.ping = 2 * delay + 0.06
+    machine(f, options)
     if options.no_opening then f.modules.search.entry_input = function() end end
     local n = leave(f, 0.4)
     if options.first_seed then
