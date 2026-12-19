@@ -1,7 +1,7 @@
 # NoBrainer design notes
 
-Status: 4.3.0 is released (tag `v4.3.0`, 2026-11-09, GitHub only), together with BetterBrainer 1.2.0 with the same shared code.
-Since the tag: the Search seed-predicted opening (2026-12-17, not released). ModID `NoBrainer`.
+Status: 4.4.0 is released (tag `v4.4.0`, 2026-12-19, GitHub only), together with BetterBrainer 1.3.0 with the same shared code.
+No shipped file has changed since the tag. ModID `NoBrainer`.
 Verified static and offline (Tests). Seen in game as a client of a mission server (Runtime status): Symbols reroll, Search transition skip, the Drill opening, the Search opening, the Balance centre hold, the servo skull command and the 2026-11-08 input fixes.
 Not confirmed in game: the Frequency pipeline and the other lines of In-game tests still open.
 Never enable NoBrainer and BetterBrainer together: both automate the same input.
