@@ -152,6 +152,10 @@ local cases = {
     { "rtt 80 ms, lag +2", 0.08, false, 2, 0.30, 0.09, 0.06 },
     { "rtt 150 ms", 0.15, false, 0, 0.35, 0.12, 0.10 },
     { "rtt 250 ms", 0.25, false, 0, 0.50, 0.18, 0.25 },
+    { "rtt 300 ms", 0.30, false, 0, 0.47, 0.16, 0.08 },
+    { "rtt 300 ms, lag +2", 0.30, false, 2, 0.55, 0.18, 0.12 },
+    { "rtt 330 ms, lag +2", 0.33, false, 2, 0.58, 0.21, 0.18 },
+    { "rtt 400 ms", 0.40, false, 0, 0.58, 0.21, 0.10 },
 }
 local passed, failed = 0, 0
 for _, c in ipairs(cases) do

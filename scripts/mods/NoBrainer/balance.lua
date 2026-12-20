@@ -6,6 +6,7 @@ local PREDICTION_HORIZON = MAX_RTT + SAMPLE_TIMEOUT + 0.1
 local HISTORY_SIZE = 256
 local RECOVERY_TIMEOUT = 1.2
 local DEFAULT_TICK = 1 / 52
+local FULL_PUSH_TIME = 0.1
 -- Sample blend: position and velocity share of the residual (a disrupt kick is a velocity step).
 local BLEND_POSITION, BLEND_VELOCITY = 0.8, 0.5
 -- Steering: a velocity target toward the centre, linear near it and on a braking curve further out.
@@ -71,6 +72,7 @@ return function(ctx)
     end
 
     local function advance(px, py, sx, sy, from_t, to_t)
+        local start_t = from_t
         local end_t = math.min(to_t, from_t + PREDICTION_HORIZON)
         local offset = count - 1
         local cx, cy = 0, 0
@@ -93,6 +95,16 @@ return function(ctx)
             if distance > 1.02 then
                 px, py, sx, sy = px / distance * 1.01, py / distance * 1.01, 0, 0
             else
+                -- A long forecast can cross the centre on the wrong side. Taper only the
+                -- predicted push inside the uncertainty radius, leaving actual steering intact.
+                local age = from_t - start_t
+                if age > FULL_PUSH_TIME then
+                    local radius = 2 * push_ratio * age * age
+                    if distance < radius then
+                        local weight = distance / radius
+                        gx, gy = gx * weight, gy * weight
+                    end
+                end
                 sx = clamp(sx + gx * dt, -max_speed, max_speed)
                 sy = clamp(sy + gy * dt, -max_speed, max_speed)
             end
