@@ -1,6 +1,6 @@
 # NoBrainer design notes
 
-Status: 4.4.0 is released (tag `v4.4.0`, 2026-12-19, GitHub only), together with BetterBrainer 1.3.0 with the same shared code.
+Status: 4.4.1 (tag `v4.4.1`, GitHub only) shares the Balance forecast change with BetterBrainer 1.3.1.
 No shipped file has changed since the tag. ModID `NoBrainer`.
 Verified static and offline (Tests). Seen in game as a client of a mission server (Runtime status): Symbols reroll, Search transition skip, the Drill opening, the Search opening, the Balance centre hold, the servo skull command and the 2026-11-08 input fixes.
 Not confirmed in game: the Frequency pipeline and the other lines of In-game tests still open.
@@ -179,7 +179,7 @@ Every row is a client of a mission server with only NoBrainer enabled. The 2026-
 
 What has been built and not yet seen in the game, one line per test (format in `docs/testing.md`; `python -I tools\mod-status.py --open-tests` lists every mod's). Remove a line when its test has been run and record the result under Runtime status. Older "untested" notes elsewhere in this file are history: this list is the current one.
 
-- [special] As a mission client near 300 ms with only NoBrainer automating Balance, run an auto-balance terminal through several kicks -> the point returns near centre, progress continues and steering stops on exit. (unreleased; open since 2026-12-20)
+- [special] As a mission client near 300 ms with only NoBrainer automating Balance, run an auto-balance terminal through several kicks -> the point returns near centre, progress continues and steering stops on exit. (released; open since 2026-12-20)
 - [special] In cm_habs, re-hack a decoder after an interrupt, walking in with W held -> the Drill solves without closing by itself and the log has no `Drill: unexplained node` line. (released; open since 2026-11-08)
 - [special] Hot join a cm_habs mission in progress and hack a decoder at Drill speed 5 -> it solves with no mistake; the log has an opening or one `differs` line, never `unexplained`. (released; open since 2026-10-28)
 - [special] Hot join a km_station mission in progress and hack a Symbols terminal, reroll limit 8 -> decisions log `(seed)` or `(average)`, the hack solves, no `reopening switched off` line. (released; open since 2026-10-25)
